@@ -2,6 +2,7 @@
 #include <physfs.h>
 
 theme_t themeCurrent;
+bool themeCartTiles;
 ThemePreset themeGlobalPreset;
 
 bool colorFromSetting(config_setting_t *rgba, color_t *col) {
@@ -435,6 +436,7 @@ void themeStartup(ThemePreset preset) {
     const char* theme_archive_path = NULL;
 
     assetsClearTheme();
+    themeCartTiles = false;
 
     if(themePath[0]!=0) {
         const char* cfg_path = themePath;
@@ -575,6 +577,9 @@ void themeStartup(ThemePreset preset) {
         layout = config_lookup(&cfg, "layout");
 
         if (layout != NULL) {
+            const char *tileStyle = NULL;
+            if (config_setting_lookup_string(layout, "tileStyle", &tileStyle)==CONFIG_TRUE && strcasecmp(tileStyle, "cart")==0)
+                themeCartTiles = true;
             layoutObjectFromSetting(config_setting_lookup(layout, "logo"), &themeCurrent.layoutObjects[ThemeLayoutId_Logo], true);
             layoutObjectFromSetting(config_setting_lookup(layout, "hbmenuVersion"), &themeCurrent.layoutObjects[ThemeLayoutId_HbmenuVersion], true);
             layoutObjectFromSetting(config_setting_lookup(layout, "loaderInfo"), &themeCurrent.layoutObjects[ThemeLayoutId_LoaderInfo], true);

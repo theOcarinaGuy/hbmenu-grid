@@ -59,4 +59,7 @@ void SetThemePathToConfig(const char* themePath);
 
 extern theme_t themeCurrent;
 
+/* hbmenu-grid: layout { tileStyle = "cart"; } draws app tiles as game cartridges. */
+extern bool themeCartTiles;
+
 extern ThemePreset themeGlobalPreset;

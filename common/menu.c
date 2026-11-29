@@ -270,10 +270,136 @@ static void drawIcon(int x, int y, int width, int height, const uint8_t *image, 
 }
 #endif
 
+/* ---- hbmenu-grid: cartridge tiles ------------------------------------------------------
+ * With `layout { tileStyle = "cart"; }` each app is drawn as a game cartridge: a dark body
+ * with rounded corners and an angled top-right corner, grip ridges, the icon as its label,
+ * a soft shadow and, when selected, a glow. The shapes are rendered once into RGBA images at
+ * twice the logical resolution (sharp at 1080p) and drawn as GPU textures like the icons. */
+#ifdef __SWITCH2__
+#define CART_SS 2      /* image pixels per logical pixel */
+#define CART_PAD 16    /* room around the body for the shadow and the glow (logical) */
+
+static struct {
+    int w, h, lx, ly, lw, lh;
+    uint32_t body;
+    uint8_t *bodyImg, *shadowImg, *glowImg, *labelImg;
+} g_cart;
+
+/* Signed distance (logical px) from (px,py) to the cart outline: < 0 inside. */
+static float cartDistance(float px, float py, float w, float h) {
+    const float r = 10.0f, c = 16.0f;
+    float qx = fabsf(px - w / 2) - (w / 2 - r);
+    float qy = fabsf(py - h / 2) - (h / 2 - r);
+    float d = hypotf(fmaxf(qx, 0), fmaxf(qy, 0)) + fminf(fmaxf(qx, qy), 0) - r;
+    float chamfer = (px - py - (w - c)) * 0.70710678f;
+    return fmaxf(d, chamfer);
+}
+
+static float roundedDistance(float px, float py, float w, float h, float r) {
+    float qx = fabsf(px - w / 2) - (w / 2 - r);
+    float qy = fabsf(py - h / 2) - (h / 2 - r);
+    return hypotf(fmaxf(qx, 0), fmaxf(qy, 0)) + fminf(fmaxf(qx, qy), 0) - r;
+}
+
+static float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+
+static void cartForget(void) {
+    uint8_t **imgs[] = { &g_cart.bodyImg, &g_cart.shadowImg, &g_cart.glowImg, &g_cart.labelImg };
+    for (size_t i = 0; i < sizeof(imgs) / sizeof(imgs[0]); i++) {
+        if (*imgs[i]) { renderForgetImage(*imgs[i]); free(*imgs[i]); *imgs[i] = NULL; }
+    }
+}
+
+static bool cartPrepare(int w, int h, int lx, int ly, int lw, int lh, color_t body) {
+    if (g_cart.bodyImg && g_cart.w == w && g_cart.h == h && g_cart.lx == lx && g_cart.ly == ly &&
+        g_cart.lw == lw && g_cart.lh == lh && g_cart.body == body.abgr)
+        return true;
+    cartForget();
+    g_cart.w = w; g_cart.h = h; g_cart.lx = lx; g_cart.ly = ly; g_cart.lw = lw; g_cart.lh = lh;
+    g_cart.body = body.abgr;
+
+    const int bw = w * CART_SS, bh = h * CART_SS;
+    const int pw = (w + 2 * CART_PAD) * CART_SS, ph = (h + 2 * CART_PAD) * CART_SS;
+    const int lw2 = lw * CART_SS, lh2 = lh * CART_SS;
+    g_cart.bodyImg = calloc((size_t)bw * bh, 4);
+    g_cart.shadowImg = calloc((size_t)pw * ph, 4);
+    g_cart.glowImg = calloc((size_t)pw * ph, 4);
+    g_cart.labelImg = calloc((size_t)lw2 * lh2, 4);
+    if (!g_cart.bodyImg || !g_cart.shadowImg || !g_cart.glowImg || !g_cart.labelImg) {
+        cartForget();
+        return false;
+    }
+
+    /* Grip ridges: lighter than the body. */
+    const uint8_t ridge[3] = { (uint8_t)fminf(body.r + 30, 255), (uint8_t)fminf(body.g + 30, 255), (uint8_t)fminf(body.b + 34, 255) };
+
+    for (int y = 0; y < bh; y++) {
+        for (int x = 0; x < bw; x++) {
+            float px = (x + 0.5f) / CART_SS, py = (y + 0.5f) / CART_SS;
+            float a = clamp01(0.5f - cartDistance(px, py, w, h) * CART_SS);
+            uint8_t *o = &g_cart.bodyImg[(y * bw + x) * 4];
+            uint8_t rgb[3] = { body.r, body.g, body.b };
+            bool isRidge = py >= 6 && py < 12 && px >= 14 && px < 14 + 4 * 6 && fmodf(px - 14, 6) < 2;
+            if (isRidge) { rgb[0] = ridge[0]; rgb[1] = ridge[1]; rgb[2] = ridge[2]; }
+            /* A faint lighter rim along the top edge gives the body some depth. */
+            else if (py < 3) { rgb[0] = (uint8_t)fminf(body.r + 12, 255); rgb[1] = (uint8_t)fminf(body.g + 12, 255); rgb[2] = (uint8_t)fminf(body.b + 14, 255); }
+            o[0] = rgb[0]; o[1] = rgb[1]; o[2] = rgb[2]; o[3] = (uint8_t)(a * 255);
+        }
+    }
+
+    for (int y = 0; y < ph; y++) {
+        for (int x = 0; x < pw; x++) {
+            float px = (x + 0.5f) / CART_SS - CART_PAD, py = (y + 0.5f) / CART_SS - CART_PAD;
+            float d = cartDistance(px, py, w, h);
+            float s = clamp01(1.0f - fmaxf(d, 0) / 9.0f);
+            float g = clamp01(1.0f - fmaxf(d, 0) / 13.0f);
+            uint8_t *so = &g_cart.shadowImg[(y * pw + x) * 4];
+            uint8_t *go = &g_cart.glowImg[(y * pw + x) * 4];
+            so[0] = so[1] = so[2] = 255; so[3] = (uint8_t)(150 * s * s);
+            go[0] = go[1] = go[2] = 255; go[3] = d < 0 ? 255 : (uint8_t)(230 * g * g);
+        }
+    }
+
+    /* The label frame: body colour outside the label's rounded corners, clear inside. */
+    for (int y = 0; y < lh2; y++) {
+        for (int x = 0; x < lw2; x++) {
+            float px = (x + 0.5f) / CART_SS, py = (y + 0.5f) / CART_SS;
+            float inside = clamp01(0.5f - roundedDistance(px, py, lw, lh, 7.0f) * CART_SS);
+            uint8_t *o = &g_cart.labelImg[(y * lw2 + x) * 4];
+            o[0] = body.r; o[1] = body.g; o[2] = body.b; o[3] = (uint8_t)((1.0f - inside) * 255);
+        }
+    }
+    return true;
+}
+
+/* Draws the shadow, the glow (selected) and the body. */
+static bool drawCartTile(int x, int y, int w, int h, bool active, color_t glow) {
+    const ThemeLayoutObject *icon = &themeCurrent.layoutObjects[ThemeLayoutId_MenuListIcon];
+    if (!cartPrepare(w, h, icon->posStart[0], icon->posStart[1], icon->size[0], icon->size[1], themeCurrent.borderColor))
+        return false;
+    const int pw = w + 2 * CART_PAD, ph = h + 2 * CART_PAD;
+    renderImageScaled(g_cart.shadowImg, pw * CART_SS, ph * CART_SS, x - CART_PAD, y - CART_PAD + (active ? 9 : 5), pw, ph, RenderImageFormat_AlphaMask, 0xff000000u);
+    if (active)
+        renderImageScaled(g_cart.glowImg, pw * CART_SS, ph * CART_SS, x - CART_PAD, y - CART_PAD, pw, ph, RenderImageFormat_AlphaMask, glow.abgr | 0xff000000u);
+    renderImageScaled(g_cart.bodyImg, w * CART_SS, h * CART_SS, x, y, w, h, RenderImageFormat_Rgba32, 0xffffffffu);
+    return true;
+}
+
+static void drawCartLabelFrame(int x, int y) {
+    if (g_cart.labelImg)
+        renderImageScaled(g_cart.labelImg, g_cart.lw * CART_SS, g_cart.lh * CART_SS, x + g_cart.lx, y + g_cart.ly, g_cart.lw, g_cart.lh, RenderImageFormat_Rgba32, 0xffffffffu);
+}
+#endif
+
 static void drawEntry(menuEntry_s* me, int off_x, int off_y, int is_active) {
     ThemeLayoutObject *layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuList];
     int x, y;
-    int start_y = off_y; /* hbmenu-grid: was layoutobj->posStart[1] */
+#ifdef __SWITCH2__
+    const bool cart = themeCartTiles;
+#else
+    const bool cart = false;
+#endif
+    int start_y = off_y - (cart && is_active ? 6 : 0); /* hbmenu-grid: was layoutobj->posStart[1]; a selected cart lifts */
     int end_y = start_y + layoutobj->size[1];
     int start_x = off_x;//(n / 2);
     int end_x = start_x + layoutobj->size[0];
@@ -310,6 +436,11 @@ static void drawEntry(menuEntry_s* me, int off_x, int off_y, int is_active) {
         border_end_y = end_y+3;
     }
 
+    bool cart_drawn = false;
+#ifdef __SWITCH2__
+    if (cart) cart_drawn = drawCartTile(start_x, start_y, end_x - start_x, end_y - start_y, is_active, border_color);
+#endif
+    if (!cart_drawn) {
     //{
         for (x=border_start_x; x<border_end_x; x+=4) {
             Draw4PixelsRaw(x, end_y    , border_color);
@@ -368,6 +499,7 @@ static void drawEntry(menuEntry_s* me, int off_x, int off_y, int is_active) {
             Draw4PixelsRaw(x, y, themeCurrent.borderColor);
         }
     }
+    }
 
     ImageMode iconmode = IMAGE_MODE_RGB24;
     bool entryicon = false;
@@ -401,6 +533,7 @@ static void drawEntry(menuEntry_s* me, int off_x, int off_y, int is_active) {
             drawImageScaled(start_x + layoutobj->posStart[0], start_y + layoutobj->posStart[1], layoutobj->size[0], layoutobj->size[1], largeimg, largeobj->size[0], largeobj->size[1], iconmode);
         else
             drawImage(start_x + layoutobj->posStart[0], start_y + layoutobj->posStart[1], layoutobj->size[0], layoutobj->size[1], smallimg, iconmode);
+        if (cart_drawn) drawCartLabelFrame(start_x, start_y);
 #else
         (void)entryicon;
         drawImage(start_x + layoutobj->posStart[0], start_y + layoutobj->posStart[1], layoutobj->size[0], layoutobj->size[1], smallimg, iconmode);
@@ -436,7 +569,14 @@ static void drawEntry(menuEntry_s* me, int off_x, int off_y, int is_active) {
     snprintf(tmpstr, sizeof(tmpstr)-1, "%s%s", strptr, me->name);
 
     layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuListName];
-    DrawTextTruncate(layoutobj->font, start_x + layoutobj->posStart[0], start_y + layoutobj->posStart[1], themeCurrent.borderTextColor, tmpstr, layoutobj->size[0], "...");
+    int name_x = start_x + layoutobj->posStart[0];
+    if (cart_drawn) {
+        /* Centre the name on the cart when it fits; otherwise it is truncated from the left edge. */
+        uint32_t tw = 0, th = 0;
+        GetTextDimensions(layoutobj->font, tmpstr, &tw, &th);
+        if ((int)tw < layoutobj->size[0]) name_x = start_x + (end_x - start_x - (int)tw) / 2;
+    }
+    DrawTextTruncate(layoutobj->font, name_x, start_y + layoutobj->posStart[1], themeCurrent.borderTextColor, tmpstr, layoutobj->size[0], "...");
 
     if (is_active) {
         layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryName];
