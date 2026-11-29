@@ -43,9 +43,24 @@ struct menu_s_tag
     int curEntry;
     int xPos;
     int slideSpeed;
+    int gridTop; /* hbmenu-grid: first visible row */
 
     char dirname[PATH_MAX+1];
 };
+
+/* hbmenu-grid: the app list as a grid of rows and columns, with the selected app's preview on
+ * the right. On when the layout's menuListTiles has posEnd = [columns, rows] with rows >= 2;
+ * rows 0 or 1 keeps upstream's single scrolling row. menuList posEnd = [x step, y step]. */
+typedef struct {
+    int cols, rows;     /* visible grid */
+    int x0, y0;         /* top-left tile */
+    int stepx, stepy;   /* tile pitch */
+    int w, h;           /* tile size */
+} MenuGrid;
+
+bool menuGridGet(MenuGrid *g);
+/* Index of the entry under (px, py) in the current grid, or -1. */
+int menuGridHit(menu_s *menu, const MenuGrid *g, int px, int py);
 
 typedef struct
 {

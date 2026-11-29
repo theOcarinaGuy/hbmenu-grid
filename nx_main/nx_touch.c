@@ -121,8 +121,16 @@ void handleTouch(menu_s* menu) {
                     menuCloseMsgBox();
             }
         } else if (touchInfo.isTap && !netloader_active) {
-            // App Icons
-            if (y1 > layoutobj->posStart[1] && y1 < layoutobj->posStart[1]+layoutobj->size[1]) {
+            MenuGrid grid;
+            int grid_hit = menuGridGet(&grid) ? menuGridHit(menu, &grid, x1, y1) : -1;
+            // App Icons (hbmenu-grid: a tile of the grid)
+            if (grid_hit >= 0) {
+                int i;
+                menuEntry_s* me;
+                for (i = 0, me = menu->firstEntry; me && i != grid_hit; i ++, me = me->next);
+                if (me) launchMenuEntryTask(me);
+            }
+            else if (!menuGridGet(&grid) && y1 > layoutobj->posStart[1] && y1 < layoutobj->posStart[1]+layoutobj->size[1]) {
                 handleTappingOnApp(menu, touchInfo.prevTouch.x);
             }
             // Bottom Buttons

@@ -348,15 +348,15 @@ void themeStartup(ThemePreset preset) {
             [ThemeLayoutId_MenuList] = {
                 .visible = true,
                 .posType = false,
-                .posStart = {29, 720 - 100 - 145},
-                .posEnd = {140 + 30, 0},
-                .size = {140, 140 + 32},
+                .posStart = {40, 118},       /* hbmenu-grid: top-left tile */
+                .posEnd = {140, 168},        /* x step, y step */
+                .size = {120, 120 + 32},
             },
 
             [ThemeLayoutId_MenuListTiles] = {
                 .visible = true,
                 .posType = true,
-                .posEnd = {7, 0},
+                .posEnd = {5, 3},            /* hbmenu-grid: 5 columns x 3 rows (rows <= 1: single row) */
                 .size = {0, 0},
             },
 
@@ -364,7 +364,7 @@ void themeStartup(ThemePreset preset) {
                 .visible = true,
                 .posType = true,
                 .posStart = {0, 32},
-                .size = {140, 140},
+                .size = {120, 120},
                 .imageSize = {256, 256},
             },
 
@@ -372,7 +372,7 @@ void themeStartup(ThemePreset preset) {
                 .visible = true,
                 .posType = true,
                 .posStart = {4, 4 + 18},
-                .size = {140 - 32, 0},
+                .size = {120 - 24, 0},
                 .font = interuiregular14,
             },
 

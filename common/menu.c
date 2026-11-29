@@ -270,10 +270,10 @@ static void drawIcon(int x, int y, int width, int height, const uint8_t *image, 
 }
 #endif
 
-static void drawEntry(menuEntry_s* me, int off_x, int is_active) {
+static void drawEntry(menuEntry_s* me, int off_x, int off_y, int is_active) {
     ThemeLayoutObject *layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuList];
     int x, y;
-    int start_y = layoutobj->posStart[1];//*(n % 2);
+    int start_y = off_y; /* hbmenu-grid: was layoutobj->posStart[1] */
     int end_y = start_y + layoutobj->size[1];
     int start_x = off_x;//(n / 2);
     int end_x = start_x + layoutobj->size[0];
@@ -460,6 +460,105 @@ static void drawEntry(menuEntry_s* me, int off_x, int is_active) {
             }
         }
     }
+}
+
+/* ---- hbmenu-grid ---------------------------------------------------------------------- */
+
+bool menuGridGet(MenuGrid *g) {
+    const ThemeLayoutObject *tiles = &themeCurrent.layoutObjects[ThemeLayoutId_MenuListTiles];
+    const ThemeLayoutObject *list  = &themeCurrent.layoutObjects[ThemeLayoutId_MenuList];
+    if (tiles->posEnd[1] < 2) return false;
+    g->cols  = tiles->posEnd[0] > 0 ? tiles->posEnd[0] : 1;
+    g->rows  = tiles->posEnd[1];
+    g->x0    = list->posStart[0];
+    g->y0    = list->posStart[1];
+    g->w     = list->size[0];
+    g->h     = list->size[1];
+    g->stepx = list->posEnd[0] > 0 ? list->posEnd[0] : g->w + 20;
+    g->stepy = list->posEnd[1] > 0 ? list->posEnd[1] : g->h + 16;
+    return true;
+}
+
+int menuGridHit(menu_s *menu, const MenuGrid *g, int px, int py) {
+    if (px < g->x0 || py < g->y0) return -1;
+    int c = (px - g->x0) / g->stepx, r = (py - g->y0) / g->stepy;
+    if (c >= g->cols || r >= g->rows) return -1;
+    if (px - g->x0 - c * g->stepx > g->w || py - g->y0 - r * g->stepy > g->h) return -1; /* in a gap */
+    int i = (menu->gridTop + r) * g->cols + c;
+    return i < menu->nEntries ? i : -1;
+}
+
+/* Preview of the selected entry, centred in the space right of the grid. Upstream draws it
+ * from these layout objects inside drawEntry; they are moved for the grid and restored after. */
+static const ThemeLayoutId s_preview_ids[] = {
+    ThemeLayoutId_MenuActiveEntryIcon, ThemeLayoutId_MenuActiveEntryName, ThemeLayoutId_MenuActiveEntryAuthor,
+    ThemeLayoutId_MenuActiveEntryVersion, ThemeLayoutId_MenuActiveEntryRecompileWarning,
+};
+#define PREVIEW_N (sizeof(s_preview_ids) / sizeof(s_preview_ids[0]))
+
+static void gridPreviewBegin(const MenuGrid *g, ThemeLayoutObject saved[PREVIEW_N]) {
+    for (size_t k = 0; k < PREVIEW_N; k++) saved[k] = themeCurrent.layoutObjects[s_preview_ids[k]];
+
+    int left  = g->x0 + (g->cols - 1) * g->stepx + g->w + 50;
+    int right = 1280 - 40;
+    int width = right - left;
+    ThemeLayoutObject *icon = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryIcon];
+    int isz = icon->size[0] < width ? icon->size[0] : width;
+    icon->posStart[0] = left + (width - isz) / 2;
+    icon->posStart[1] = g->y0;
+    int ty = g->y0 + icon->size[1] + 44;
+
+    ThemeLayoutObject *o;
+    o = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryName];
+    o->posStart[0] = left; o->posStart[1] = ty; o->size[0] = width;
+    o = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryAuthor];
+    o->posStart[0] = left; o->posStart[1] = ty + 40;
+    o = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryVersion];
+    o->posStart[0] = left; o->posStart[1] = ty + 66;
+    o = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryRecompileWarning];
+    o->posStart[0] = left; o->posStart[1] = ty + 100;
+}
+
+static void gridPreviewEnd(const ThemeLayoutObject saved[PREVIEW_N]) {
+    for (size_t k = 0; k < PREVIEW_N; k++) themeCurrent.layoutObjects[s_preview_ids[k]] = saved[k];
+}
+
+/* Draw the grid; returns the active entry. Keeps the selected row on screen. */
+static menuEntry_s *drawGrid(menu_s *menu, const MenuGrid *g) {
+    menu->slideSpeed = 0;
+    menu->xPos = 0;
+    int row = menu->curEntry / g->cols;
+    if (row < menu->gridTop) menu->gridTop = row;
+    if (row >= menu->gridTop + g->rows) menu->gridTop = row - g->rows + 1;
+    int total_rows = (menu->nEntries + g->cols - 1) / g->cols;
+    if (menu->gridTop > total_rows - g->rows) menu->gridTop = total_rows - g->rows;
+    if (menu->gridTop < 0) menu->gridTop = 0;
+
+    ThemeLayoutObject saved[PREVIEW_N];
+    gridPreviewBegin(g, saved);
+
+    menuEntry_s *me, *active = NULL;
+    int i;
+    for (me = menu->firstEntry, i = 0; me; me = me->next, i++) {
+        int r = i / g->cols - menu->gridTop;
+        if (r < 0) continue;
+        if (r >= g->rows) break;
+        int c = i % g->cols;
+        int is_active = i == menu->curEntry;
+        if (is_active) active = me;
+        drawEntry(me, g->x0 + c * g->stepx, g->y0 + r * g->stepy, is_active);
+    }
+
+    gridPreviewEnd(saved);
+
+    /* "more above / below" hint under the grid */
+    if (total_rows > g->rows) {
+        char hint[64];
+        snprintf(hint, sizeof(hint), "rows %d-%d of %d", menu->gridTop + 1, menu->gridTop + g->rows, total_rows);
+        const ThemeLayoutObject *name = &themeCurrent.layoutObjects[ThemeLayoutId_MenuListName];
+        DrawText(name->font, g->x0, g->y0 + g->rows * g->stepy + 4, themeCurrent.textColor, hint);
+    }
+    return active;
 }
 
 color_t frontWaveGradient[720];
@@ -940,6 +1039,11 @@ void menuLoop(void) {
         int entries_count = layoutobj->posEnd[0];
         layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuList];
 
+        menuEntry_s *active_entry = NULL;
+        MenuGrid grid;
+        if (menuGridGet(&grid)) {
+            active_entry = drawGrid(menu, &grid);
+        } else {
         // Gentle Realign only when not manually moving
         if (menu->slideSpeed == 0) {
             if (menu->nEntries > entries_count) {
@@ -971,8 +1075,6 @@ void menuLoop(void) {
             menu->curEntry = clamp(roundf(-((float) menu->xPos / layoutobj->posEnd[0])), 0, menu->nEntries);
         }
 
-        menuEntry_s *active_entry = NULL;
-
         // Draw menu entries
         for (me = menu->firstEntry, i = 0; me; me = me->next, i ++) {
             int entry_start_x = layoutobj->posStart[0] + i * layoutobj->posEnd[0];
@@ -990,8 +1092,9 @@ void menuLoop(void) {
             if (!is_active && entry_draw_x < -(layoutobj->posStart[0] + layoutobj->posEnd[0]))
                 continue;
 
-            drawEntry(me, entry_draw_x, is_active);
+            drawEntry(me, entry_draw_x, layoutobj->posStart[1], is_active);
         }
+        } /* hbmenu-grid: end of the single-row layout */
 
         layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuTypeMsg];
         int getX=0;

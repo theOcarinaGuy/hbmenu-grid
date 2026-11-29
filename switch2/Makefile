@@ -25,8 +25,8 @@ TOPDIR ?= $(CURDIR)
 include $(DEVKITPRO)/libounce/switch2_rules
 
 APP_VERSION	:=	3.6.1
-APP_TITLE	:=	nx-hbmenu
-APP_AUTHOR	:=	switchbrew
+APP_TITLE	:=	hbmenu grid
+APP_AUTHOR	:=	switchbrew, TheOcarinaGuy (grid)
 
 TARGET		:=	hbmenu
 BUILD		?=	build/sdk

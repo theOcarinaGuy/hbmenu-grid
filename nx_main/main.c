@@ -297,11 +297,22 @@ bool menuUpdate(void) {
     else if (menu->nEntries > 0)
     {
         int move = 0;
+        MenuGrid grid;
 
+        if (menuGridGet(&grid)) {
+            /* hbmenu-grid: left/right one app, up/down one row, ZL/ZR one page */
+            if (down & HidNpadButton_AnyLeft) move--;
+            if (down & HidNpadButton_AnyRight) move++;
+            if (down & HidNpadButton_AnyUp) move-=grid.cols;
+            if (down & HidNpadButton_AnyDown) move+=grid.cols;
+            if (down & HidNpadButton_ZL) move-=grid.cols*grid.rows;
+            if (down & HidNpadButton_ZR) move+=grid.cols*grid.rows;
+        } else {
         if (down & HidNpadButton_AnyLeft) move--;
         if (down & HidNpadButton_AnyRight) move++;
         if (down & (HidNpadButton_AnyDown | HidNpadButton_ZL)) move-=entries_count;
         if (down & (HidNpadButton_AnyUp | HidNpadButton_ZR)) move+=entries_count;
+        }
 
         int newEntry = menu->curEntry + move;
         if (newEntry < 0) newEntry = 0;
