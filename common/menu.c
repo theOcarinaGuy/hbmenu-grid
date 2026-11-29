@@ -954,7 +954,7 @@ void menuLoop(void) {
         }
     }
 
-    DrawTextFromLayout(ThemeLayoutId_HbmenuVersion, themeCurrent.textColor, VERSION);
+    DrawTextFromLayout(ThemeLayoutId_HbmenuVersion, themeCurrent.textColor, VERSION " grid");
     u32 statusXPos = drawStatus();
 
     #ifdef __SWITCH__
