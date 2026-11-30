@@ -300,13 +300,17 @@ bool menuUpdate(void) {
         MenuGrid grid;
 
         if (menuGridGet(&grid)) {
-            /* hbmenu-grid: left/right one app, up/down one row, ZL/ZR one page */
+            /* hbmenu-grid: left/right one app, up/down one row, L/R scroll a row, ZL/ZR one page */
             if (down & HidNpadButton_AnyLeft) move--;
             if (down & HidNpadButton_AnyRight) move++;
             if (down & HidNpadButton_AnyUp) move-=grid.cols;
             if (down & HidNpadButton_AnyDown) move+=grid.cols;
             if (down & HidNpadButton_ZL) move-=grid.cols*grid.rows;
             if (down & HidNpadButton_ZR) move+=grid.cols*grid.rows;
+            /* L/R scroll the view one row; the selection moves with it, keeping its place on screen */
+            int last_row = (menu->nEntries - 1) / grid.cols;
+            if ((down & HidNpadButton_L) && menu->curEntry / grid.cols > 0) { move-=grid.cols; menu->gridTop--; }
+            if ((down & HidNpadButton_R) && menu->curEntry / grid.cols < last_row) { move+=grid.cols; menu->gridTop++; }
         } else {
         if (down & HidNpadButton_AnyLeft) move--;
         if (down & HidNpadButton_AnyRight) move++;

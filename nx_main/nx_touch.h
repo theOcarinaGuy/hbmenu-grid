@@ -11,6 +11,10 @@ struct touchInfo_s {
     int initMenuXPos;
     int initMenuIndex;
     int lastSlideSpeed;
+    /* hbmenu-grid: vertical drag scrolling of the grid */
+    bool gridDrag;       /* this gesture started on the grid and scrolls it */
+    int initGridTop;     /* menu->gridTop when the gesture started */
+    int lastSlideSpeedY; /* finger y movement in the last frame (fling) */
 };
 
 void touchInit(void);

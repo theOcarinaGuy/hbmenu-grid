@@ -55,6 +55,29 @@ static inline bool checkInsideTextLayoutObject(ThemeLayoutId id, int x, int y) {
     return x > layoutobj->posFinal[0] && x < layoutobj->posFinal[0]+(layoutobj->touchSize[0] ? layoutobj->touchSize[0] : layoutobj->textSize[0]) && y > layoutobj->posFinal[1]-layoutobj->touchSize[1] && y < layoutobj->posFinal[1];
 }
 
+/* hbmenu-grid: scroll the grid so its first visible row is top, and keep the selected app on
+ * screen (same column) - drawGrid() snaps the view back to the selected app's row otherwise. */
+static void gridScrollTo(menu_s* menu, const MenuGrid* g, int top) {
+    int total_rows = (menu->nEntries + g->cols - 1) / g->cols;
+    int max_top = total_rows - g->rows;
+    if (top > max_top) top = max_top;
+    if (top < 0) top = 0;
+    menu->gridTop = top;
+
+    if (menu->curEntry < 0) return;
+    int row = menu->curEntry / g->cols, col = menu->curEntry % g->cols;
+    if (row < top) row = top;
+    if (row >= top + g->rows) row = top + g->rows - 1;
+    int cur = row * g->cols + col;
+    if (cur >= menu->nEntries) cur = menu->nEntries - 1; /* short last row */
+    menu->curEntry = cur;
+}
+
+static bool gridContains(const MenuGrid* g, int x, int y) {
+    return x >= g->x0 && x < g->x0 + (g->cols - 1) * g->stepx + g->w &&
+           y >= g->y0 && y < g->y0 + (g->rows - 1) * g->stepy + g->h;
+}
+
 void handleTouch(menu_s* menu) {
     ThemeLayoutObject *layoutobj = NULL;
     HidTouchScreenState touch = {0};
@@ -73,18 +96,33 @@ void handleTouch(menu_s* menu) {
         touchInfo.initMenuXPos = menu->xPos;
         touchInfo.initMenuIndex = menu->curEntry;
         touchInfo.lastSlideSpeed = 0;
+        touchInfo.lastSlideSpeedY = 0;
+        touchInfo.gridDrag = false;
+        touchInfo.initGridTop = menu->gridTop;
         menu->slideSpeed = 0;
     }
     // On touch moving.
     else if (touch.count >= 1 && touchInfo.gestureInProgress) {
         touchInfo.lastSlideSpeed = ((int)(touch.touches[0].x - touchInfo.prevTouch.x));
+        touchInfo.lastSlideSpeedY = ((int)(touch.touches[0].y - touchInfo.prevTouch.y));
 
         touchInfo.prevTouch = touch.touches[0];
 
         if (touchInfo.isTap && (abs(touchInfo.firstTouch.x - touch.touches[0].x) > TAP_MOVEMENT_GAP || abs(touchInfo.firstTouch.y - touch.touches[0].y) > TAP_MOVEMENT_GAP)) {
             touchInfo.isTap = false;
         }
-        if (!menuIsMsgBoxOpen() && touchInfo.firstTouch.y > layoutobj->posStart[1] && touchInfo.firstTouch.y < layoutobj->posStart[1]+layoutobj->size[1] && !touchInfo.isTap && menu->nEntries > entries_count) {
+        MenuGrid grid;
+        if (menuGridGet(&grid)) {
+            /* hbmenu-grid: a drag that starts on the grid scrolls it by rows, following the finger */
+            if (!touchInfo.isTap && !menuIsMsgBoxOpen() && !menuIsNetloaderActive() &&
+                gridContains(&grid, touchInfo.firstTouch.x, touchInfo.firstTouch.y)) {
+                touchInfo.gridDrag = true;
+                int dy = (int)touchInfo.firstTouch.y - (int)touch.touches[0].y; /* finger up = scroll down */
+                int rows = (dy >= 0 ? dy + grid.stepy / 2 : dy - grid.stepy / 2) / grid.stepy;
+                gridScrollTo(menu, &grid, touchInfo.initGridTop + rows);
+            }
+        }
+        else if (!menuIsMsgBoxOpen() && touchInfo.firstTouch.y > layoutobj->posStart[1] && touchInfo.firstTouch.y < layoutobj->posStart[1]+layoutobj->size[1] && !touchInfo.isTap && menu->nEntries > entries_count) {
 
             if (!touchInfo.isTap) {
                 menu->slideSpeed = touchInfo.lastSlideSpeed;
@@ -98,8 +136,22 @@ void handleTouch(menu_s* menu) {
         int x2 = touchInfo.prevTouch.x;
         int y2 = touchInfo.prevTouch.y;
 
-        if (!touchInfo.isTap) {
+        MenuGrid grid;
+        bool grid_on = menuGridGet(&grid);
+
+        if (!touchInfo.isTap && !grid_on) {
             menu->slideSpeed = touchInfo.lastSlideSpeed;
+        }
+
+        /* hbmenu-grid: a quick flick carries on a few rows past where the finger stopped */
+        if (touchInfo.gridDrag) {
+            int v = -touchInfo.lastSlideSpeedY;
+            if (abs(v) > 20) {
+                int extra = v / 20;
+                if (extra > grid.rows) extra = grid.rows;
+                if (extra < -grid.rows) extra = -grid.rows;
+                gridScrollTo(menu, &grid, menu->gridTop + extra);
+            }
         }
 
         bool netloader_active = menuIsNetloaderActive();
@@ -153,6 +205,9 @@ void handleTouch(menu_s* menu) {
                     }
                 }
             }
+        }
+        // A grid drag is a scroll, not a back / netloader / theme swipe
+        else if (touchInfo.gridDrag) {
         }
         // Vertical Swipe
         else if (abs(x1 - x2) < VERTICAL_SWIPE_HORIZONTAL_PLAY && distance(x1, y1, x2, y2) > VERTICAL_SWIPE_MINIMUM_DISTANCE) {
