@@ -98,6 +98,14 @@ Then press **−** in the menu to open the Theme Menu and pick one.
 | `carts-sunset.zip` | Cartridges over a warm sunset and hills |
 | `grid.cfg` | The plain 5 × 3 grid with the default look (the built-in layout, as a theme) |
 
+> [!WARNING]
+> **Going back to the stock menu?** The stock hbmenu reads the same
+> `sdmc:/config/nx-hbmenu/settings.cfg`, but it does not understand the grid keys
+> (`menuListTiles`, `tileStyle`, `backgroundImage`). If a grid theme is selected, it draws the
+> tiles from `menuList` only, so they pile up and the cartridge frames and background do not
+> appear — it looks broken, though nothing is. Before you put the stock `hbmenu.nro` back,
+> press **−** and pick a plain theme, or delete `sdmc:/config/nx-hbmenu/settings.cfg`.
+
 The cart backgrounds are drawn from scratch by [`tools/make_cart_themes.py`](tools/make_cart_themes.py),
 with no outside artwork. Run `python3 tools/make_cart_themes.py` (needs Pillow) to rebuild them.
 
