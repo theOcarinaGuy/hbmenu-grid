@@ -12,7 +12,7 @@ this project's, so `git diff <first commit>` shows the whole difference.
 
 ## State (2026-11-29)
 
-- Installed on the console as the main menu (`sdmc:/hbmenu.nro`, build of `070564a`), theme
+- Installed on the console as the main menu (`sdmc:/hbmenu.nro`, build of `7d74fb3`, 2026-11-30; previous build backed up in `backups/hbmenu-before-7d74fb3.nro`), theme
   `carts-night.zip`. Stock menu kept at `/switch/hbmenu-original/` and backed up off-console.
 - Themes: `themes/grid.cfg` (plain 5x3 grid) and `themes/carts/*.zip` (cartridge tiles +
   backgrounds, rebuilt with `python3 tools/make_cart_themes.py`).
