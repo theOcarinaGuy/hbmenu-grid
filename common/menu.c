@@ -391,6 +391,24 @@ static void drawCartLabelFrame(int x, int y) {
 }
 #endif
 
+/* hbmenu-grid: copy `in` to `out`, shortened (on a UTF-8 boundary, trailing spaces dropped) with
+ * "..." appended so the whole string is at most max_w logical px wide. *w_out = its width. */
+static void cartFitText(u32 font, const char *in, char *out, size_t outsz, uint32_t max_w, uint32_t *w_out) {
+    uint32_t w = 0, h = 0;
+    snprintf(out, outsz, "%s", in);
+    GetTextDimensions(font, out, &w, &h);
+    size_t len = strlen(out);
+    while (w > max_w && len > 0) {
+        do { len--; } while (len > 0 && ((unsigned char)in[len] & 0xC0) == 0x80);
+        size_t keep = len;
+        while (keep > 0 && in[keep - 1] == ' ') keep--;
+        snprintf(out, outsz, "%.*s...", (int)keep, in);
+        GetTextDimensions(font, out, &w, &h);
+    }
+    if (w > max_w) { snprintf(out, outsz, "..."); GetTextDimensions(font, out, &w, &h); }
+    *w_out = w;
+}
+
 static void drawEntry(menuEntry_s* me, int off_x, int off_y, int is_active) {
     ThemeLayoutObject *layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuList];
     int x, y;
@@ -571,12 +589,16 @@ static void drawEntry(menuEntry_s* me, int off_x, int off_y, int is_active) {
     layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuListName];
     int name_x = start_x + layoutobj->posStart[0];
     if (cart_drawn) {
-        /* Centre the name on the cart when it fits; otherwise it is truncated from the left edge. */
-        uint32_t tw = 0, th = 0;
-        GetTextDimensions(layoutobj->font, tmpstr, &tw, &th);
-        if ((int)tw < layoutobj->size[0]) name_x = start_x + (end_x - start_x - (int)tw) / 2;
+        /* Shorten the name so that name + "..." fits inside the label width (upstream truncation
+         * overshoots by a glyph plus the "...", which spilled past the cart), then centre it. */
+        char fitted[sizeof(tmpstr)];
+        uint32_t tw = 0;
+        cartFitText(layoutobj->font, tmpstr, fitted, sizeof(fitted), layoutobj->size[0], &tw);
+        name_x = start_x + (end_x - start_x - (int)tw) / 2;
+        DrawText(layoutobj->font, name_x, start_y + layoutobj->posStart[1], themeCurrent.borderTextColor, fitted);
+    } else {
+        DrawTextTruncate(layoutobj->font, name_x, start_y + layoutobj->posStart[1], themeCurrent.borderTextColor, tmpstr, layoutobj->size[0], "...");
     }
-    DrawTextTruncate(layoutobj->font, name_x, start_y + layoutobj->posStart[1], themeCurrent.borderTextColor, tmpstr, layoutobj->size[0], "...");
 
     if (is_active) {
         layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryName];
